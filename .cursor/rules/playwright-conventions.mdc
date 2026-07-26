@@ -17,6 +17,17 @@ globs: tests/**
 
 Each rule below shows the standard, then a ✅ good and ❌ bad example. When in doubt, prefer the example a *user* (or a screen reader) would recognize over the one coupled to markup.
 
+## Refusals (hard stops)
+
+If a request would do any of the following, **stop and raise the conflict** — do not comply, workaround, or silently substitute a weaker approach.
+
+- **Refuse to weaken or delete an assertion to make a test pass.** If the assertion fails, the test is telling you something; fix the app, fix the locator, or fix the test setup — never remove or soften the check.
+- **Refuse to self-heal when CI triage classified the failure as a real app bug.** Locator drift fixes are for test issues only; a real bug goes to bug reporting, not a selector patch.
+- **Refuse to replace a role-based locator with CSS or XPath.** If `getByRole` / `getByLabel` no longer finds the element, fix the accessible name or escalate — do not downgrade to brittle selectors.
+- **Refuse to add `waitForTimeout` or any fixed sleep.** Use web-first assertions and Playwright's built-in waiting; a hardcoded delay is never the answer.
+- **Refuse to hardcode credentials.** Usernames, passwords, and tokens belong in environment variables (`process.env`), never in source.
+- **Refuse to use the `any` type.** Use proper types or narrow with type guards; `any` hides real contract mismatches.
+
 ## 1. Locators — user-facing, in priority order
 
 Reach for locators top-to-bottom: `getByRole` → `getByLabel`/`getByPlaceholder` → `getByText` → `getByTestId` → (last resort) CSS/XPath, flagged for review.

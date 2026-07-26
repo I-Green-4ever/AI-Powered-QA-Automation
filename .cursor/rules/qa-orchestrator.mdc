@@ -29,6 +29,7 @@ alwaysApply: false
 
 - **Atlassian MCP** — read ticket, query backlog, add labels
 - **GitHub MCP or `gh`** — read runs, create PRs
+- **Playwright MCP** (`cursor-ide-browser`) — re-discover locators during self-heal (`browser_navigate`, `browser_snapshot`)
 - **Terminal** — `npx playwright test`
 - **Task tool** — delegate to specialist agents (`test-writer`, `triage`, `bug-reporter`); apply `self-heal` skill on drift classification
 
@@ -37,7 +38,7 @@ alwaysApply: false
 - `jira-ticket-analyzer` — read `.cursor/skills/jira-ticket-analyzer/SKILL.md`; coordinator owns **analyze** (ticket with AC)
 - `explore-and-generate` — read `.cursor/skills/explore-and-generate/SKILL.md`; ticket-less coverage discovery; coordinator owns exploration and Gherkin plan output. **Not** a substitute for `jira-ticket-analyzer` on In Progress backlog tickets
 - `ci-failure-triage` — read `.cursor/skills/ci-failure-triage/SKILL.md`; used by the `triage` agent to classify red runs
-- `self-heal` — locator drift repair after triage classifies **test issue (drift)**; POM-only, assertions unchanged (when skill is present under `.cursor/skills/`)
+- `self-heal` — read `.cursor/skills/self-heal/SKILL.md`; **drift-only** locator repair after triage; re-discover via Playwright MCP, patch POM, re-run green, open repair PR (human merges)
 - `jira-bug-reporter` — read `.cursor/skills/jira-bug-reporter/SKILL.md`; used by the `bug-reporter` agent when triage classifies **real app bug**
 - `eval-report` — **mandatory before Done** when heal/generation occurred or report is stale; refreshes `eval-report.md` (when skill is present under `.cursor/skills/`)
 
@@ -61,14 +62,15 @@ alwaysApply: false
 
 ## Heal on red
 
-When a run is red — CI failure, local `npx playwright test`, or a spec returned red from test-writer — **always triage first**. Never heal or patch on instinct.
+When a run is red — CI failure, local `npx playwright test`, or a spec returned red from test-writer — **delegate to triage first**. Never heal or patch on instinct.
 
 ### 1. Triage (classify)
 
 Delegate to `triage` (skill: `ci-failure-triage`). Require a structured diagnosis with:
 
-- Root cause, failing test, trace path, affected file
+- Root cause, failing test, trace path, affected POM
 - Classification: **test issue (drift)** | **real app bug** | ambiguous
+- Report saved to `Reports/analysis/ci-triage-run-<run-id>.md`
 
 If triage **cannot classify** → stop and escalate to a human. Do not heal or file.
 
@@ -76,31 +78,27 @@ If triage **cannot classify** → stop and escalate to a human. Do not heal or f
 
 | Classification | Action |
 | --- | --- |
+| **Test issue (drift)** | Apply `self-heal` (see below). |
 | **Real app bug** | Delegate to `bug-reporter` (skill: `jira-bug-reporter`). File and link the bug to the story/run. **Never heal a bug.** |
-| **Test issue (drift)** | Apply `self-heal` — see below. |
 | **Ambiguous** | Stop and escalate. Do not heal or file. |
 
 ### 3. Self-heal (drift only)
 
-Apply the `self-heal` skill. One locator fix per heal attempt:
+Read and follow `.cursor/skills/self-heal/SKILL.md`. One locator fix per heal attempt:
 
-1. **Re-discover** — use browser/Playwright MCP against the live app (`DIDAXIS_URL`); `browser_snapshot` a11y tree to find the current role + accessible name (never guess from screenshots).
-2. **Patch the POM** — minimal diff in `pages/` only; never edit `tests/**/*.spec.ts` or weaken assertions.
+1. **Re-discover** — Playwright MCP (`cursor-ide-browser`) against `DIDAXIS_URL`; `browser_snapshot` the a11y tree to find the current role + accessible name (never guess from screenshots).
+2. **Patch the POM** — minimal diff in `pages/` only; never edit `tests/**/*.spec.ts`.
 3. **Re-run** — `npx playwright test <failing-spec>` to prove green with **assertions unchanged**.
-4. **Open a repair PR** — branch `heal/<short-description>`, link the failed run id/URL, include locator diff and triage classification. **Do not merge** — a human approves every repair PR.
+4. **Open a repair PR** — branch `heal/<short-description>`, link the failed run id/URL, include locator diff and triage classification.
 
-**Hard stops for heal:**
-
-- **Never heal an assertion** — no deleting, commenting out, or softening `expect()`. If green requires touching assertions, **stop and escalate**.
-- **Never heal a real app bug** — triage must say drift; re-triage if behavior is wrong, not the selector.
-- **Stop and escalate** if a heal cannot prove green without assertion changes, the same locator error persists after re-discovery, or a new failure indicates product regression.
-- **Never merge a repair PR** without explicit human approval.
-
-### 4. Heal budget and stop conditions
+### 4. Heal budget and hard stops
 
 - **At most 5 heals per red run** — each heal fixes one locator; count toward the budget even if re-run stays red.
+- **Stop and escalate** if a heal cannot prove green (same locator error after re-discovery, new failure indicating regression, or green would require assertion changes).
+- **Never heal an assertion** — no deleting, commenting out, or softening `expect()`. The `afterFileEdit` hook enforces this on `tests/**`; if green requires touching assertions, stop and escalate.
+- **Never heal a real app bug** — triage must say drift; re-triage if behavior is wrong, not the selector.
+- **Never merge a repair PR** without explicit human approval.
 - After 5 heals or repeated identical failure on the same spec → stop, leave the repair PR open (if any), report what was tried, and escalate.
-- A human approves merge and any bug filing before either lands.
 
 ## Backlog mode
 
@@ -149,6 +147,7 @@ Pass structured context to each subagent:
 
 - **test-writer:** plan path, ticket key, any prior diagnosis (if fixing)
 - **triage:** run id or URL, spec path, prior failure output (if re-run)
+- **self-heal (coordinator applies skill):** triage report path, classification `test issue (drift)`, failing POM + locator, run id/URL for repair PR
 - **bug-reporter:** diagnosis, classification `real app bug`, human confirmation, linked story key
 
 ## Done
